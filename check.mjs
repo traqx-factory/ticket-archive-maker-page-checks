@@ -43,10 +43,12 @@ for (let i = 0; i < 30 && !browser; i++) { await sleep(1000); browser = await ch
 if (!browser) throw new Error('The browser did not start');
 const context = browser.contexts()[0];
 console.log(browserName, browser.version());
-const errors = []; const requests = [];
+const errors = []; const requests = []; const stopped = []; const answered = [];
 context.on('page', (p) => {
   p.on('pageerror', (e) => errors.push(`${p.url()}: ${e}`));
   p.on('console', (m) => { if (m.type() === 'error') errors.push(`${p.url()}: ${m.text()}`); });
+  p.on('requestfailed', (r) => stopped.push(`${r.url()} ${r.failure()?.errorText}`));
+  p.on('response', (r) => answered.push(r.url()));
   p.on('request', (r) => requests.push(`${r.method()} ${r.url()}`));
 });
 
@@ -152,7 +154,12 @@ await part('own', 'Own file, chosen in the real file window', async () => {
   keys(resolve('sample.zip')); await sleep(500); screen('own-file-window'); keys('{ENTER}');
   await p.waitForSelector('#start:visible', { timeout: 20000 });
   check('own: file chosen', await p.$eval('#files', (e) => e.files[0]?.name) === 'sample.zip');
-  const dir = await save(p, 'own'); if (dir) await readArchive(dir, 'own');
+  const dir = await save(p, 'own'); if (dir) {
+    await readArchive(dir, 'own');
+    // Lets Windows open it with its default browser, as a double-click in the folder does.
+    powershell(`Start-Process explorer.exe -ArgumentList '"${join(dir, 'START-HERE.html')}"'`); await sleep(9000); screen('own-opened-by-windows');
+    console.log('   windows open:', powershell("Get-Process | ? { $_.MainWindowTitle } | % { $_.ProcessName + ': ' + $_.MainWindowTitle }").replace(/\r?\n/g, '; '));
+  }
   await p.close();
 });
 
@@ -184,9 +191,12 @@ await part('looks', 'Looks in a browser that cannot save to a folder, such as a 
 
 console.log('\n== The whole visit');
 const web = requests.filter((r) => /^\w+ https?:/.test(r));
-const outside = web.filter((r) => !r.split(' ')[1].startsWith('https://traqxsoftware.com/'));
-check('contacted only its own website', web.length > 0 && !outside.length, outside.join('\n'));
+const outside = [...new Set(web.map((r) => r.split(' ')[1]).filter((u) => !u.startsWith('https://traqxsoftware.com/')))];
+// Cloudflare, which hosts the site, adds its own analytics script to the page. The security rules should stop it.
+console.log('NOTE scripts added from elsewhere:', outside.join(', ') || 'none', '| stopped:', [...new Set(stopped)].join(', ') || 'none');
+check('nothing from another website was loaded', web.length > 0 && outside.every((u) => !answered.includes(u) && stopped.some((x) => x.startsWith(`${u} `) && /csp|BLOCKED/i.test(x))), outside.join());
 check('sent nothing', web.every((r) => r.startsWith('GET ')), [...new Set(web)].join('\n     '));
-check('no page errors and nothing blocked by the security rules', !errors.length, errors.join('\n'));
+const other = errors.filter((e) => !/static\.cloudflareinsights\.com.*violates the following Content Security Policy/.test(e));
+check('no other page errors, and the security rules block nothing the page needs', !other.length, other.join('\n'));
 console.log(failed ? `${failed} FAILED` : 'ALL PASSED');
 process.exit(failed ? 1 : 0);

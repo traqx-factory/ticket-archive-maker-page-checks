@@ -7,7 +7,7 @@ The page turns a JSON export of support tickets into a folder you can search in 
 - the archive saves to a real folder, through the browser's own folder window and permission question
 - `START-HERE.html` opens from that folder, with the right tickets and with private notes marked
 - saying no to the permission question saves nothing and explains what to do
-- the page contacts only its own website, and its security rules block nothing it needs
+- the page loads nothing from another website, and its security rules block nothing it needs
 - every step fits the screen at phone and computer width
 
 All the tickets are made up. The checks use the sample that the page itself offers. The address ends in `#test`, so the visits aren't counted.
