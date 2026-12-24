@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 const PAGE = 'https://traqxsoftware.com/ticket-archive-maker#test';
 const SAMPLE = 'https://traqxsoftware.com/samples/sample-ticket-export.zip';
 const browserName = process.argv[2];
+const only = process.argv[3]; // sample, own, refused or looks; leave out for all of them
 const exe = {
   chrome: ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'],
   msedge: ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'],
@@ -71,14 +72,16 @@ const looks = async (p, tag) => {
     await p.screenshot({ path: picture(`${tag}-${width}`), fullPage: true });
   }
 };
-const part = async (name, run) => {
+const part = async (key, name, run) => {
+  if (only && only !== key) return;
   console.log(`\n== ${name}`);
   try { await run(); } catch (e) { screen('error'); check(`${name}: finished`, false, e.message.slice(0, 500)); keys('{ESC}'); }
 };
 
 // What the archive should hold: the 100 newest tickets in the sample.
 writeFileSync('sample.zip', Buffer.from(await (await fetch(SAMPLE)).arrayBuffer()));
-powershell('Expand-Archive -Force sample.zip sample');
+mkdirSync('sample', { recursive: true });
+execFileSync('C:/Windows/System32/tar.exe', ['-xf', 'sample.zip', '-C', 'sample']);
 const tickets = readFileSync(join('sample', readdirSync('sample')[0]), 'utf8').trim().split('\n').map((l) => JSON.parse(l).ticket);
 const newest = tickets.sort((a, b) => b.id - a.id).slice(0, 100);
 
@@ -131,7 +134,7 @@ const readArchive = async (dir, tag) => {
   await a.close();
 };
 
-await part('Sample: save, then open the archive', async () => {
+await part('sample', 'Sample: save, then open the archive', async () => {
   const p = await openPage();
   const rules = (await p.reload()).headers()['content-security-policy'];
   console.log('   security rules:', rules);
@@ -143,7 +146,7 @@ await part('Sample: save, then open the archive', async () => {
   await p.bringToFront(); await looks(p, 'after-saving'); await p.close();
 });
 
-await part('Own file, chosen in the real file window', async () => {
+await part('own', 'Own file, chosen in the real file window', async () => {
   const p = await openPage();
   await p.click('#files'); await sleep(3000);
   keys(resolve('sample.zip')); await sleep(500); screen('own-file-window'); keys('{ENTER}');
@@ -153,7 +156,7 @@ await part('Own file, chosen in the real file window', async () => {
   await p.close();
 });
 
-await part('Saying no to the permission question', async () => {
+await part('refused', 'Saying no to the permission question', async () => {
   const p = await openPage(); await pressSample(p);
   const folder = join(homedir(), 'Documents', 'check-refused');
   await chooseFolder(p, folder, 'refused');
@@ -166,11 +169,11 @@ await part('Saying no to the permission question', async () => {
   await looks(p, 'refused'); await p.close();
 });
 
-await part('Looks after a file is chosen', async () => {
+await part('looks', 'Looks after a file is chosen', async () => {
   const p = await openPage(); await pressSample(p); await looks(p, 'file-chosen'); await p.close();
 });
 
-await part('Looks in a browser that cannot save to a folder, such as a phone', async () => {
+await part('looks', 'Looks in a browser that cannot save to a folder, such as a phone', async () => {
   const p = await context.newPage();
   await p.addInitScript(() => { delete window.showDirectoryPicker; });
   await p.goto(PAGE); await sleep(500);
